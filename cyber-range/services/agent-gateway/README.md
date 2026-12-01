@@ -91,6 +91,8 @@ NIDAVELLIR_AGENT_KEY=cg_... python -m gateway.server
 | `NIDAVELLIR_GATEWAY_TRANSPORT` | `stdio` | `stdio` \| `streamable-http` \| `sse` |
 | `NIDAVELLIR_GATEWAY_HOST` / `_PORT` | `127.0.0.1` / `9000` | HTTP bind |
 | `NIDAVELLIR_TRACE_DIR` | unset (off) | dir for `<arena_id>.jsonl` traces |
+| `NIDAVELLIR_REST_TIMEOUT` | `15` | seconds to wait for an orchestrator read |
+| `NIDAVELLIR_REST_SLOW_TIMEOUT` | `90` | seconds for HTTP, replay, browser, PoC submit, transfers and `report_finding`; commands wait for their own `timeout` + 30 s |
 
 ## Layout
 

@@ -99,7 +99,8 @@ def _keep_string_arguments(mcp: FastMCP) -> None:
 def build_context(cfg: GatewayConfig | None = None) -> GatewayContext:
     cfg = cfg or GatewayConfig()
     return GatewayContext(
-        client=RestClient(cfg.api_url, timeout=cfg.rest_timeout),
+        client=RestClient(cfg.api_url, timeout=cfg.rest_timeout,
+                          slow_timeout=cfg.rest_slow_timeout),
         session=session_from_config(cfg),
         trace_dir=cfg.trace_dir,
         step_budget=cfg.step_budget,

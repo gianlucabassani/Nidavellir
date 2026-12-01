@@ -27,11 +27,41 @@ def _with_hypothesis(body: dict, hypothesis_id: str | None) -> dict:
     return body
 
 
+# Waiting longer than the orchestrator may legitimately take. The default REST
+# timeout (15 s) suits reads; several tools wrap work with its own, longer bound:
+# a command's own timeout (exec up to 120 s, setup up to 600 s), or a disposable
+# runner container (HTTP/replay: curl's 15 s plus container start; browser: proxy
+# readiness up to 20 s plus the 12 s visit; report_finding may run a validator).
+# Timing out first reports "unreachable" for work that then completes and is
+# recorded, and a retry records it twice.
+OPERATION_OVERHEAD_SECONDS = 30.0
+SLOW_OPERATION_SECONDS = 90.0
+
+
+def _is_read_timeout(exc: Exception) -> bool:
+    """A timeout after the request was sent (not a refused or failed connect)."""
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if "ConnectTimeout" in names:
+        return False
+    return bool(names & {"ReadTimeout", "Timeout", "TimeoutError"})
+
+
 class RestClient:
-    def __init__(self, base_url: str, timeout: float = 15.0, http=None):
+    def __init__(self, base_url: str, timeout: float = 15.0, http=None,
+                 slow_timeout: float = SLOW_OPERATION_SECONDS):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        # For runner-backed or validating operations; never below `timeout`.
+        self.slow_timeout = max(float(slow_timeout), float(timeout))
         self._http = http  # injectable; lazily import `requests` otherwise
+
+    def _bounded(self, seconds) -> float:
+        """Wait for an operation with its own bound: that bound plus overhead."""
+        try:
+            own = float(seconds)
+        except (TypeError, ValueError):
+            own = 0.0
+        return max(self.timeout, own + OPERATION_OVERHEAD_SECONDS)
 
     @property
     def http(self):
@@ -57,17 +87,27 @@ class RestClient:
         """OBS-03: report one tool-call span (best-effort for the caller)."""
         return self._request("POST", f"/arenas/{arena_id}/spans", api_key, json=span)
 
-    def _request(self, method: str, path: str, api_key: str, json: dict | None = None):
+    def _request(self, method: str, path: str, api_key: str, json: dict | None = None,
+                 timeout: float | None = None):
         url = f"{self.base_url}{path}"
+        wait = max(self.timeout, timeout) if timeout else self.timeout
         try:
             resp = self.http.request(
                 method,
                 url,
                 headers=self._headers(api_key),
                 json=json,
-                timeout=self.timeout,
+                timeout=wait,
             )
         except Exception as e:  # network/transport failure
+            if _is_read_timeout(e):
+                # The request was sent; the orchestrator may still finish and
+                # record it. Say so, so a caller checks before retrying.
+                raise GatewayRestError(
+                    f"{method} {path}: no answer within {wait:.0f}s; the outcome is "
+                    "unknown and the operation may still complete upstream. Check "
+                    "list_http_transactions / digest / list_hypotheses before "
+                    "retrying: a blind retry can record it twice") from e
             raise GatewayRestError(f"{method} {path}: upstream unreachable ({e})") from e
 
         if resp.status_code >= 400:
@@ -151,6 +191,7 @@ class RestClient:
             "POST", f"/arenas/{arena_id}/exec", api_key,
             json=_with_hypothesis({"node": node, "command": command, "timeout": timeout},
                                   hypothesis_id),
+            timeout=self._bounded(timeout),
         )
 
     def transfer_upload(
@@ -161,7 +202,8 @@ class RestClient:
         if node:
             body["node"] = node
         return self._request(
-            "POST", f"/arenas/{arena_id}/files/upload", api_key, json=body
+            "POST", f"/arenas/{arena_id}/files/upload", api_key, json=body,
+            timeout=self.slow_timeout,
         )
 
     def transfer_download(
@@ -172,7 +214,8 @@ class RestClient:
         if node:
             body["node"] = node
         return self._request(
-            "POST", f"/arenas/{arena_id}/files/download", api_key, json=body
+            "POST", f"/arenas/{arena_id}/files/download", api_key, json=body,
+            timeout=self.slow_timeout,
         )
 
     def browser_visit(
@@ -186,6 +229,7 @@ class RestClient:
                 "node": node, "path": path, "params": params or {},
                 "wait_ms": int(wait_ms),
             }, hypothesis_id),
+            timeout=self.slow_timeout,
         )
 
     def http_request(
@@ -203,7 +247,8 @@ class RestClient:
         if body is not None:
             payload["body"] = body
         return self._request(
-            "POST", f"/arenas/{arena_id}/http/request", api_key, json=payload
+            "POST", f"/arenas/{arena_id}/http/request", api_key, json=payload,
+            timeout=self.slow_timeout,
         )
 
     def http_transactions(
@@ -253,7 +298,7 @@ class RestClient:
         return self._request(
             "POST",
             f"/arenas/{arena_id}/http/transactions/{encoded}/replay",
-            api_key, json=payload,
+            api_key, json=payload, timeout=self.slow_timeout,
         )
 
     def submit_poc(
@@ -272,6 +317,7 @@ class RestClient:
                 "cpu_millis": cpu_millis, "pids": pids,
                 "idempotency_key": idempotency_key,
             }, hypothesis_id),
+            timeout=self.slow_timeout,
         )
 
     # --- R1 research integrity: hypothesis contracts ---------------------------
@@ -312,6 +358,7 @@ class RestClient:
         return self._request(
             "POST", f"/arenas/{arena_id}/mitm/observe", api_key,
             json={"seconds": seconds, "max_packets": max_packets},
+            timeout=self._bounded(seconds),
         )
 
     def report_finding(self, api_key: str, arena_id: str, title: str,
@@ -346,7 +393,8 @@ class RestClient:
             body["causality"] = causality
         if writeup:
             body["writeup"] = writeup
-        return self._request("POST", f"/arenas/{arena_id}/findings", api_key, json=body)
+        return self._request("POST", f"/arenas/{arena_id}/findings", api_key, json=body,
+                             timeout=self.slow_timeout)
 
     def get_finding_writeup(self, api_key: str, arena_id: str, finding_id: str) -> dict:
         return self._request("GET", f"/arenas/{arena_id}/findings/{finding_id}/writeup", api_key)
@@ -449,6 +497,7 @@ class RestClient:
         return self._request(
             "POST", f"/arenas/{arena_id}/setup/run", api_key,
             json={"node": node, "command": command, "timeout": timeout},
+            timeout=self._bounded(timeout),
         )
 
     def setup_upload(self, api_key: str, arena_id: str, node: str, path: str,
