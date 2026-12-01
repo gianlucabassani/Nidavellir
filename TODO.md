@@ -486,6 +486,36 @@ Order: data model first, then views.
   teardown → review; set up and read a paired evaluation), with click counts and time
   recorded, run in CI (FR-33). Regressions in click count fail review.
 
+## Platform review of the research campaigns (2026-12-01)
+
+Two weeks of the OpenCMS and Gitea discovery campaigns, reviewed for what they show about
+the platform rather than the research. The risk register tracks each item as PLAT-R*.
+Fixes are code and tests only; nothing was deployed.
+
+- [x] **RV-1 — Digest evidence count.** `research_digest` read the request field names,
+  so every evidenced finding counted as asserted and agents were told to re-attach
+  evidence. **Verified:** `tests/test_f3_research_digest.py` (new tests fail on the old
+  module). Live after the orchestrator is redeployed.
+- [x] **RV-2 — MCP string arguments verbatim.** JSON-looking `str | None` arguments
+  (HTTP bodies, `poc`, `payload`) were decoded and refused, or dropped (`null`).
+  **Verified:** `tests/test_gateway_string_arguments.py`.
+- [x] **RV-3 — Gateway waits per operation.** Commands wait for their own timeout +
+  30 s; runner-backed and validating calls wait `NIDAVELLIR_REST_SLOW_TIMEOUT` (90 s);
+  a read timeout says the outcome is unknown. **Verified:**
+  `tests/test_gateway_rest_timeouts.py`.
+- [x] **RV-4 — Rollback retention keeps tags in use.** **Verified:**
+  `tests/test_deployment_tooling.py`. Real-deploy confirmation pending.
+- [x] **RV-5 — Research supervisor.** `scripts/research-supervisor.sh` records exit
+  status, end reason and brief digest per cycle, with `APPLY_NOW`/`STOP` and a lock.
+  **Verified:** `tests/test_research_supervisor.py`. Adoption is the operator's call.
+- [x] **RV-6 — Arena capacity.** `GET /system/capacity` and the opt-in
+  `ARENA_MAX_LIVE` ceiling. **Verified:** `tests/test_arena_capacity.py`.
+- [x] **RV-7 — Moving-target pattern** documented in `docs/SCENARIOS.md`.
+- [ ] **RV-8 — `report_finding` idempotency key**, so a retry after a timeout cannot
+  duplicate.
+- [ ] **RV-9 — Research-arena expiry policy (PLAT-R7)**, after the operator chooses one.
+- [ ] **RV-10 — Reproduce the R2 dedup miss (PLAT-R9)** in a test; fix or document as scope.
+
 ## Trust boundary (Fable Phase 3)
 
 - [ ] **TB-01 — Bindings and findings as tables (FR-21)** — first: fixes the 256-event
