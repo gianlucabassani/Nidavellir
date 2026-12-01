@@ -1838,6 +1838,14 @@ an operator `verify` with `confirmed` is `409 duplicate_finding`.
 research mode, else `409 research_mode_off`) returns `fingerprint`, `oracle_digest`,
 `normalised`, the `relation`/`related_finding_id` a report would get now and
 `matches[{finding_id, arena_id, reported_at, relation}]` — ids only, no titles.
+It also returns `similar[{finding_id, arena_id, score, parts}]`: up to 5 earlier
+findings of the lineage with a different fingerprint whose normalised root cause
+overlaps. `score` is the mean token Jaccard over invariant, source, sink and
+missing_check, at least 0.2. Candidates are advisory: the relation stays exact,
+nothing is linked automatically, and a finding stores them as `dedup.similar` when
+there are any. Calibration: on two campaigns (102 findings) unrelated pairs had a
+median score of 0.04–0.06 and a 95th percentile of 0.11–0.17. Pairs an agent itself
+linked with `variant_of` scored 0.23–0.42.
 
 **R3 — causality gate.** Findings (and operator `verify`) accept `causality`:
 `trace` (instrumented path proving source reaches sink), `fixed_build_control`

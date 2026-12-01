@@ -4642,14 +4642,17 @@ def dedup_lookup(instance_id: str, req: research_integrity.RootCause,
             "message": "dedup lookup is available to agents only in research mode"})
     lineage = _research_lineage(record)
     fp = research_integrity.fingerprint(req.model_dump())
-    matches = research_integrity.lineage_matches(
-        db.list_events(limit=None, types=("finding",)), lineage, fp["fingerprint"])
+    events = db.list_events(limit=None, types=("finding",))
+    matches = research_integrity.lineage_matches(events, lineage, fp["fingerprint"])
     would_be = research_integrity.classify(matches, fp["oracle_digest"])
     return {"lineage": lineage, "fingerprint": fp["fingerprint"],
             "oracle_digest": fp["oracle_digest"], "normalised": fp["normalised"],
             **would_be,
             "matches": [research_integrity.match_view(m, fp["oracle_digest"])
-                        for m in matches]}
+                        for m in matches],
+            # Advisory: same bug family in other words. Consider variant_of.
+            "similar": research_integrity.similar_findings(
+                events, lineage, fp["normalised"], fp["fingerprint"])}
 
 
 @app.post("/arenas/{instance_id}/budget/policy")
@@ -7425,6 +7428,11 @@ def _record_finding(instance_id, record, req: "FindingRequest", *, actor: str,
         matches = research_integrity.lineage_matches(events, lineage, root["fingerprint"])
         dedup = research_integrity.classify(matches, root["oracle_digest"])
         payload["dedup"] = {**dedup, "lineage": lineage}
+        similar = research_integrity.similar_findings(
+            events, lineage, root["normalised"], root["fingerprint"],
+            exclude_finding_id=finding_id)
+        if similar:  # advisory, kept for operator review
+            payload["dedup"]["similar"] = similar
         related = dedup["related_finding_id"]
         if related and not req.variant_of:
             related_payload = next((e.get("payload") or {} for e in events

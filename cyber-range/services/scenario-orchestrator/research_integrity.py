@@ -261,6 +261,54 @@ def lineage_matches(finding_events: list[dict], lineage: str, fp: str,
     return matches
 
 
+# Near-match candidates. The fingerprint is exact, so a root cause written in
+# different words is `independent` even when it is the same bug family. Measured on
+# two long-running campaigns (102 findings, 2,650 pairs): unrelated pairs have a
+# median mean-part similarity of 0.04-0.06 and a 95th percentile of 0.11-0.17,
+# while pairs the agent itself linked with `variant_of` scored 0.23-0.42. Advisory
+# only: the relation above stays exact, and nothing is linked automatically.
+SIMILAR_PARTS = ("invariant", "source", "sink", "missing_check")
+SIMILAR_THRESHOLD = 0.2
+SIMILAR_LIMIT = 5
+_SIMILAR_STOP = frozenset(
+    "the and for with not are any from that this via must may only its can has have "
+    "when which into does was were but all".split())
+
+
+def _tokens(text: str) -> frozenset[str]:
+    return frozenset(w for w in (text or "").split() if len(w) > 2 and w not in _SIMILAR_STOP)
+
+
+def similarity(left: dict, right: dict) -> dict:
+    """Token Jaccard per normalised root-cause part and their mean."""
+    parts = {}
+    for name in SIMILAR_PARTS:
+        a, b = _tokens(left.get(name, "")), _tokens(right.get(name, ""))
+        parts[name] = round(len(a & b) / len(a | b), 3) if (a | b) else 0.0
+    return {"score": round(sum(parts.values()) / len(SIMILAR_PARTS), 3), "parts": parts}
+
+
+def similar_findings(finding_events: list[dict], lineage: str, normalised: dict,
+                     fingerprint: str, exclude_finding_id: str | None = None,
+                     threshold: float = SIMILAR_THRESHOLD,
+                     limit: int = SIMILAR_LIMIT) -> list[dict]:
+    """Earlier findings of ``lineage`` whose root cause reads like this one but
+    does not share its fingerprint, best first (ids and scores only)."""
+    scored = []
+    for event in finding_events:
+        payload = event.get("payload") or {}
+        root = payload.get("root_cause") or {}
+        if (root.get("lineage") != lineage or root.get("fingerprint") == fingerprint
+                or payload.get("finding_id") in (None, exclude_finding_id)):
+            continue
+        result = similarity(normalised, root.get("normalised") or {})
+        if result["score"] >= threshold:
+            scored.append({"finding_id": payload.get("finding_id"),
+                           "arena_id": event.get("lab_id"), **result})
+    scored.sort(key=lambda item: (-item["score"], str(item["finding_id"])))
+    return scored[:limit]
+
+
 def classify(matches: list[dict], oracle_digest: str) -> dict:
     """``duplicate``: same root cause and same behaviour oracle; ``variant``:
     same root cause, different oracle; ``independent``: no earlier match. The
