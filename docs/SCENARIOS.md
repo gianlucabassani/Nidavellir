@@ -152,6 +152,28 @@ it through the Docker API into an arena-owned volume with a networkless helper,
 and initializes a clean Git baseline. The bundle then follows the same
 consent-gated configurator flow as a Git checkout.
 
+**Moving targets (a project's `main`, a nightly image).** A YAML scenario can name
+a floating tag (`image: app:main-nightly`) and a branch (`source.ref: main`). It
+deploys, but the lifecycle recipe records it as `one_or_more_runtime_images_are_mutable`,
+and two arenas of the same scenario may run different code. Findings from such an
+arena cannot say which commit they were found on. To research a moving target,
+pin a dated snapshot instead:
+
+1. Resolve the floating tag to its manifest digest (`docker buildx imagetools inspect
+   app:main-nightly`, or pull it and read `RepoDigests`) and use `image: app@sha256:…`.
+2. Set `source.ref` to the exact commit that image was built from. Use the image's
+   `org.opencontainers.image.revision` label when the publisher sets it; otherwise
+   use the version string the build reports. Do not use the branch head at the time
+   you look: it may be newer than the image.
+3. Name the scenario after the snapshot (`app-main-2026-11-30`, not `app-main`), so
+   each refresh is a new scenario and findings stay tied to the commit they were found
+   on. Check it into `scenarios/`.
+
+A refresh is one hand-edited scenario. There is no resolver for whitebox YAML
+scenarios. The SUT wizard already resolves a branch to a commit, and the OCI wizard
+resolves a tag to a digest. A resolver for the image + source pair waits for a second
+moving target, as with other single-consumer plumbing.
+
 ### Importing from Vulhub (P1-5)
 
 [Vulhub](https://github.com/vulhub/vulhub) ships hundreds of pre-built vulnerable
