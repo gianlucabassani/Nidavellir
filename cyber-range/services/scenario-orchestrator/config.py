@@ -326,6 +326,11 @@ AGENT_DEPLOY_SCENARIOS = tuple(
 )
 AGENT_DEPLOY_MAX_PER_HOUR = int(os.getenv("AGENT_DEPLOY_MAX_PER_HOUR", "3"))
 AGENT_DEPLOY_MAX_LIVE = int(os.getenv("AGENT_DEPLOY_MAX_LIVE", "2"))
+# Host ceiling on live arenas created through the API (/deploy, /arenas/custom, sut,
+# oci, source-bundle), whoever asks. 0 = no ceiling (the default, so an upgrade changes
+# nothing until an operator sets it). Resets and evaluation trials are not gated.
+# Memory is the usual limit on a single host: GET /system/capacity shows the headroom.
+ARENA_MAX_LIVE = int(os.getenv("ARENA_MAX_LIVE", "0"))
 REAPER_INTERVAL_SECONDS = int(os.getenv("REAPER_INTERVAL_SECONDS", "300"))
 # A lab in pending/deploying/destroying that hasn't been touched in this long is
 # considered orphaned (no live worker) and reconciled by the reaper.

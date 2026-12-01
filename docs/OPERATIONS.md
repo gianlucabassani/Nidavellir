@@ -305,6 +305,17 @@ and why the cycle ended (`exit`, `timeout`, `apply-now`).
 - `touch <campaign-dir>/STOP` ends the supervisor after the running cycle.
 - One supervisor per campaign directory (a lock file refuses a second).
 
+### How many arenas a host holds
+
+Standing research arenas are memory-heavy. A Java CMS victim alone has been
+OOM-killed at 1 GiB and runs at 2.5 GiB. On a 16 GB host shared with other
+services, two standing arenas proved to be the practical limit. Before starting
+another, read `GET /system/capacity`: live arenas, host memory available, and the
+memory limits of each live arena (`fits_another` compares the two). To make the
+limit binding, set `ARENA_MAX_LIVE` (for example `2`) in `.env` and recreate the
+orchestrator. New arenas past it are refused with `429 arena_ceiling`; resets of an
+existing arena are not.
+
 ## Built-in scenarios
 
 | Scenario | Provider | Notes |

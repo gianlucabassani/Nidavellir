@@ -87,7 +87,7 @@ from auth import (
     hash_api_key,
     require_principal,
 )
-from database import AgentDeployRefused, Database, ExtendRefused, StopDenied
+from database import LIVE_STATES, AgentDeployRefused, Database, ExtendRefused, StopDenied
 from orchestrator import Orchestrator
 from providers import (
     available_providers,
@@ -910,6 +910,7 @@ def deploy_custom_arena(
             detail=f"provider '{req.provider}' provides {offered}-class infra, not container",
         )
 
+    _require_arena_slot()
     system_id = str(uuid.uuid4())
     label = f"custom:{'+'.join(req.attackers)}+{'+'.join(req.victims)}"[:64]
     expires_at = _engagement_expires_at(req)
@@ -1142,6 +1143,7 @@ def deploy_sut_arena(
             detail=f"provider '{req.provider}' provides {offered}-class infra, not container",
         )
 
+    _require_arena_slot()
     system_id = str(uuid.uuid4())
     label = f"sut:{req.repo}"[:64]
     expires_at = _engagement_expires_at(req)
@@ -1366,6 +1368,7 @@ def deploy_oci_arena(
             detail=f"provider '{req.provider}' provides {offered}-class infra, not container",
         )
 
+    _require_arena_slot()
     system_id = str(uuid.uuid4())
     label = f"oci:{req.image}"[:64]
     expires_at = _engagement_expires_at(req)
@@ -1630,6 +1633,7 @@ def deploy_source_bundle_arena(
             detail=f"provider '{req.provider}' provides {offered}-class infra, not container",
         )
 
+    _require_arena_slot()
     system_id = str(uuid.uuid4())
     label = f"bundle:{artifact['filename']}"[:64]
     expires_at = _engagement_expires_at(req)
@@ -1864,6 +1868,23 @@ def _record_open_egress_ack(system_id: str, principal: Principal, scenario: str)
                      "exposure": OPEN_EGRESS_EXPOSURE}, actor=principal.name)
 
 
+def _require_arena_slot() -> None:
+    """Opt-in host ceiling on new arenas (``ARENA_MAX_LIVE``; 0 = off).
+
+    A capacity guard, not a quota: the count is not serialized with the
+    insert, so two simultaneous requests can both take the last slot."""
+    limit = config.ARENA_MAX_LIVE
+    if limit <= 0:
+        return
+    live = db.count_live_deployments()
+    if live >= limit:
+        raise HTTPException(status_code=429, detail={
+            "code": "arena_ceiling",
+            "message": (f"{live} live arenas reach this host's ceiling (ARENA_MAX_LIVE="
+                        f"{limit}); destroy one first. GET /system/capacity shows headroom."),
+        })
+
+
 @app.post("/deploy")
 @limiter.limit(RATE_LIMIT_DEPLOY)
 def deploy(
@@ -1903,6 +1924,7 @@ def deploy(
     scenario_config = scenarios.load_scenario(req.scenario)
     if scenario_config is None:
         raise HTTPException(status_code=404, detail=f"unknown scenario '{req.scenario}'")
+    _require_arena_slot()
     if agent_deploy:
         try:
             db.admit_agent_deploy(
@@ -4706,16 +4728,7 @@ def system_operations(principal: Principal = Depends(require_principal)):
     except Exception as exc:  # noqa: BLE001
         queues, worker = {}, {"alive": False, "reason": f"unavailable ({type(exc).__name__})"}
     records = {record["id"]: record for record in db.list_deployments()}
-    try:
-        from providers.docker_local import DockerLocalProvider  # noqa: PLC0415
-
-        docker_client = DockerLocalProvider().client
-        docker_client.ping()
-        checks["docker"] = "ok"
-        inventory = operations.docker_inventory(docker_client, records)
-    except Exception as exc:  # noqa: BLE001
-        checks["docker"] = f"unavailable ({type(exc).__name__})"
-        inventory = {"available": False, "reason": checks["docker"], "arenas": []}
+    inventory, checks["docker"] = _docker_inventory(records)
     helpers = [{"id": job["id"], "arena_id": job.get("arena_id"), "state": job.get("state"),
                 "created_at": job.get("created_at"), "deadline": job.get("deadline")}
                for job in db.list_active_poc_jobs()]
@@ -4736,8 +4749,43 @@ def system_operations(principal: Principal = Depends(require_principal)):
                       for name, path in operations.stores()]),
         "migration": operations.migration(engine),
         "backup": operations.backup(),
+        "capacity": _capacity(records, inventory),
         "mock_mode": mock,
     }
+
+
+def _docker_inventory(records: dict) -> tuple[dict, str]:
+    import operations  # noqa: PLC0415
+
+    try:
+        from providers.docker_local import DockerLocalProvider  # noqa: PLC0415
+
+        docker_client = DockerLocalProvider().client
+        docker_client.ping()
+        return operations.docker_inventory(docker_client, records), "ok"
+    except Exception as exc:  # noqa: BLE001
+        reason = f"unavailable ({type(exc).__name__})"
+        return {"available": False, "reason": reason, "arenas": []}, reason
+
+
+def _capacity(records: dict, inventory: dict) -> dict:
+    import operations  # noqa: PLC0415
+
+    live = sum(1 for r in records.values() if r.get("status") in LIVE_STATES)
+    return operations.capacity(live=live, max_live=config.ARENA_MAX_LIVE,
+                               inventory=inventory, memory=operations.host_memory())
+
+
+@app.get("/system/capacity")
+def system_capacity(principal: Principal = Depends(require_principal)):
+    """Headroom for another arena (operator/admin): live arenas against the opt-in
+    ARENA_MAX_LIVE ceiling, host memory, and the memory limits of live arenas.
+    Read-only; for scripts and a pre-deploy check. See operations.capacity."""
+    _require_operator(principal)
+    records = {record["id"]: record for record in db.list_deployments()}
+    inventory, docker = _docker_inventory(records)
+    return {"observed_at": db_now().isoformat(), "docker": docker,
+            **_capacity(records, inventory)}
 
 
 @app.post("/system/operations/reclaim/{lab_id}")

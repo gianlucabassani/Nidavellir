@@ -2,7 +2,8 @@
 
 Read-only: dependency readiness, the Celery queue depth, the worker heartbeat,
 running helpers, labelled Docker resources against this installation's
-arenas, store sizes, the database's migration revision and the last backup.
+arenas, store sizes, the database's migration revision, the last backup and
+capacity (host memory against the memory limits of live arenas).
 Every probe degrades to a short reason instead of failing the page; no
 connection strings or credentials are returned.
 
@@ -165,7 +166,8 @@ def docker_inventory(client, records: dict[str, dict]) -> dict:
             labels = container.labels or {}
             group(labels.get(LABEL_LAB_ID, ""))["containers"].append({
                 "name": container.name, "status": container.status,
-                "role": labels.get("nidavellir.role"), "node": labels.get("nidavellir.node")})
+                "role": labels.get("nidavellir.role"), "node": labels.get("nidavellir.node"),
+                "memory_limit_mb": _memory_limit_mb(container)})
         for kind, listing in (("networks", client.networks.list(filters=flt)),
                               ("volumes", client.volumes.list(filters=flt)),
                               ("images", client.images.list(filters=flt))):
@@ -187,3 +189,72 @@ def docker_inventory(client, records: dict[str, dict]) -> dict:
     return {"available": True, "arenas": arenas,
             "orphans": sum(1 for a in arenas if a["state"] in ("leftover", "failed")),
             "unknown": sum(1 for a in arenas if a["state"] == "unknown")}
+
+
+def _memory_limit_mb(container) -> int | None:
+    """The container's memory limit in MiB; 0 means unlimited, None unknown."""
+    host_config = (getattr(container, "attrs", None) or {}).get("HostConfig") or {}
+    limit = host_config.get("Memory")
+    if limit is None:
+        return None
+    return int(limit) // (1024 * 1024)
+
+
+def host_memory(path: str = "/proc/meminfo") -> dict:
+    """Memory as the orchestrator reads it. In a container without a virtualized
+    /proc (the usual Docker setup) this is the host's, which arenas share with
+    every other workload on it."""
+    fields = {}
+    try:
+        with open(path, encoding="ascii") as handle:
+            for line in handle:
+                name, _, rest = line.partition(":")
+                value = rest.split()
+                if value and value[0].isdigit():
+                    fields[name.strip()] = int(value[0]) // 1024  # kB -> MiB
+    except OSError as exc:
+        return {"available": False, "reason": f"unavailable ({type(exc).__name__})"}
+    if "MemTotal" not in fields or "MemAvailable" not in fields:
+        return {"available": False, "reason": "unrecognized meminfo"}
+    swap_total = fields.get("SwapTotal", 0)
+    return {"available": True, "total_mb": fields["MemTotal"],
+            "available_mb": fields["MemAvailable"], "swap_total_mb": swap_total,
+            "swap_used_mb": max(0, swap_total - fields.get("SwapFree", swap_total))}
+
+
+def capacity(*, live: int, max_live: int, inventory: dict, memory: dict) -> dict:
+    """Headroom for one more arena.
+
+    ``reserved_mb`` adds up the memory limits of running containers of this
+    installation's live arenas; a limit is a ceiling, not current use. Whether
+    another arena fits is judged against the largest live arena, because the next
+    one is usually another of the same kind. On a shared host the host's own
+    available memory, not the sum of limits, is what runs out first."""
+    per_arena = []
+    unlimited = 0
+    for arena in inventory.get("arenas", []):
+        if arena.get("state") != "live":
+            continue
+        limits = [c.get("memory_limit_mb") for c in arena.get("containers", [])
+                  if c.get("status") == "running"]
+        unlimited += sum(1 for value in limits if value == 0)
+        known = [value for value in limits if value]
+        per_arena.append({"lab_id": arena.get("lab_id"), "name": arena.get("arena_name"),
+                          "limit_mb": sum(known)})
+    largest = max((a["limit_mb"] for a in per_arena), default=None) or None
+    available = memory.get("available_mb") if memory.get("available") else None
+    result = {
+        "live_arenas": live,
+        "max_live": max_live or None,
+        "slots_left": max(0, max_live - live) if max_live else None,
+        "memory": memory,
+        "arenas": per_arena,
+        "reserved_mb": sum(a["limit_mb"] for a in per_arena),
+        "unlimited_containers": unlimited,
+        "largest_arena_mb": largest,
+        "fits_another": (available >= largest) if (available is not None and largest)
+        else None,
+    }
+    if max_live and live >= max_live:
+        result["fits_another"] = False
+    return result

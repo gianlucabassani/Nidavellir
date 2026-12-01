@@ -71,6 +71,19 @@ docker-local provider's label-scoped destroy, in the worker) or a `failed` arena
 (the normal destroy task); `live` and `unknown` → 409. Both are operator/admin
 only and are recorded as `orphan_reclaim_requested` / `orphan_reclaimed` events.
 
+**Capacity.** `GET /system/capacity` (operator/admin, read-only; also the `capacity`
+block of `/system/operations`) returns `live_arenas`; `max_live` and `slots_left`
+when `ARENA_MAX_LIVE` is set; `memory` (host memory as the orchestrator reads it:
+`total_mb`, `available_mb`, `swap_used_mb`); per live arena the summed memory limits
+of its running containers (`arenas`, `reserved_mb`, `largest_arena_mb`,
+`unlimited_containers`); and `fits_another`. `fits_another` is false at the ceiling,
+otherwise whether available memory covers the largest live arena, or null when that
+cannot be judged. A limit is a ceiling, not current use. With `ARENA_MAX_LIVE` > 0
+(default 0 = off), `POST /deploy`, `/arenas/custom`, `/arenas/sut`, `/arenas/oci` and
+`/arenas/source-bundle` return `429 {"code": "arena_ceiling"}` at the ceiling, whoever
+asks. Resets and evaluation trials are not gated, and the check is not serialized:
+two simultaneous requests can both take the last slot.
+
 **Time-box extension (F1).** `POST /arenas/{id}/extend` `{"seconds": 300–86400,
 "idempotency_key"?}` moves the reaper TTL (`expires_at`) and the budget deadline
 forward together, from now or from the current deadline while it is still in the
