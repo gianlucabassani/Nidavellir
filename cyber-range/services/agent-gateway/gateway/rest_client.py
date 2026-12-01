@@ -47,6 +47,10 @@ def _is_read_timeout(exc: Exception) -> bool:
 
 
 class RestClient:
+    # Class defaults keep subclasses that skip __init__ (test doubles) working.
+    timeout: float = 15.0
+    slow_timeout: float = SLOW_OPERATION_SECONDS
+
     def __init__(self, base_url: str, timeout: float = 15.0, http=None,
                  slow_timeout: float = SLOW_OPERATION_SECONDS):
         self.base_url = base_url.rstrip("/")
