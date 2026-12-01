@@ -66,9 +66,14 @@ elif a[0] in ("tag","rmi") or a[:2]==["image","ls"]:
   known.append(a[2])
  elif a[0]=="rmi":
   if os.environ.get("FAIL_RMI")=="1" or "-f" in a or a[1] not in known: sys.exit(1)
+  # A container created from the image blocks removal of its last tag (daemon conflict).
+  if a[1] in os.environ.get("IN_USE","").split(","): sys.exit(1)
   known.remove(a[1])
  else: print("\n".join(known))
  tags.write_text("".join(t+"\n" for t in known))
+elif a[0]=="ps" and "--filter" in a:
+ ref=a[a.index("--filter")+1].removeprefix("ancestor=")
+ if ref in os.environ.get("IN_USE","").split(","): print("c0ffee")
 else: sys.exit(2)
 '''
 
@@ -572,6 +577,30 @@ class DeploymentToolingTests(unittest.TestCase):
         self.assertEqual(sorted(c[1] for c in removed), sorted(set(rollback) - set(kept)))
         self.assertTrue(all(len(c) == 2 for c in removed))  # never -f
         self.assertFalse(any("prune" in c for c in self.calls()))
+
+    def test_retention_keeps_a_tag_a_container_still_uses(self):
+        # 2026-11-26: four of five deploys logged "Rollback tag retention failed" because
+        # an exited PoC-runner container still used a stale rollback image.
+        stamps = [f"2026110{d}T000000-1" for d in range(1, 6)]
+        rollback = [f"nidavellir-rollback/{svc}:{s}" for s in stamps
+                    for svc in ("worker", "poc-runner-image")]
+        (self.root / "tags").write_text("".join(t + "\n" for t in rollback))
+        in_use = f"nidavellir-rollback/poc-runner-image:{stamps[0]}"
+        r = self.state("prune-rollback", "3", check=False, IN_USE=in_use)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"kept {in_use} (a container still uses it)", r.stdout)
+        self.assertNotIn("could not remove", r.stderr)
+        remaining = set((self.root / "tags").read_text().splitlines())
+        kept = {t for t in rollback if t.rsplit(":", 1)[1] in stamps[2:]}
+        self.assertEqual(remaining, kept | {in_use})
+        self.assertFalse(any(c[0] == "rmi" and "-f" in c for c in self.calls()))
+        # A failure that is not explained by a container still fails the step.
+        (self.root / "tags").write_text(f"nidavellir-rollback/worker:{stamps[0]}\n"
+                                        + "".join(f"nidavellir-rollback/worker:{s}\n"
+                                                  for s in stamps[2:]))
+        r = self.state("prune-rollback", "3", check=False, FAIL_RMI="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not remove", r.stderr)
 
     def test_retention_runs_after_success_only_and_never_fails_deploy(self):
         old = [f"nidavellir-rollback/worker:2000010{d}T000000-1" for d in range(1, 5)]
