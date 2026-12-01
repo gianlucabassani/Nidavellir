@@ -208,7 +208,9 @@ services so they always run the image their tag names. If a running image no lon
 the deploy refuses: recreate that service from its current tag first, or set
 `NIDAVELLIR_ROLLBACK_ACCEPT_TAG=<svc>[,<svc>…]` to knowingly roll it back to what its tag names
 now. After a successful deploy, only the newest 3 stamps are kept
-(`docker rmi <repo:tag>`, never `-f` or prune).
+(`docker rmi <repo:tag>`, never `-f` or prune). An older tag whose image a container
+still uses, even an exited one such as the PoC runner's initializer, is kept and
+reported as `kept … (a container still uses it)`; it goes once that container is gone.
 
 For a planned code downgrade use `./scripts/deploy.sh <previous-tag>`: this makes a
 fresh backup but does not rewind data. Schema compatibility is not assumed.

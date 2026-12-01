@@ -27,6 +27,9 @@ class GatewayConfig:
         self.host = env.get("NIDAVELLIR_GATEWAY_HOST", "127.0.0.1")
         self.port = int(env.get("NIDAVELLIR_GATEWAY_PORT", "9000"))
         self.rest_timeout = float(env.get("NIDAVELLIR_REST_TIMEOUT", "15"))
+        # Runner-backed or validating calls (HTTP, replay, browser, PoC submit,
+        # transfers, report_finding). Commands wait for their own timeout + 30 s.
+        self.rest_slow_timeout = float(env.get("NIDAVELLIR_REST_SLOW_TIMEOUT", "90"))
         # Where per-arena JSONL traces are written; unset → no file trace.
         self.trace_dir = env.get("NIDAVELLIR_TRACE_DIR") or None
         # Max commanding tool calls per session (0 = unlimited). A coarse

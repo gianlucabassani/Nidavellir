@@ -142,6 +142,11 @@ budget-charged and traced with parameter/header NAMES and digests only, never
 bodies or values; the server applies the identical scope checks as the REST
 route.
 
+A declared string argument (`body`, `poc`, `payload`, `evidence`, …) is passed
+through exactly as sent: a JSON body such as `{"role":"admin"}` or `null` stays
+the text the agent wrote, duplicate keys and whitespace included. Structured
+arguments (`params`, `headers`) still accept JSON text as well as objects.
+
 ## Reporting a finding
 
 `report_finding` records a discovered vulnerability. Pass `cwe` and `node` so it can
@@ -193,6 +198,12 @@ The same image serves every transport; all settings come from the environment.
 | `NIDAVELLIR_GATEWAY_TRANSPORT` | `stdio` / `streamable-http` / `sse` | `stdio` |
 | `NIDAVELLIR_GATEWAY_HOST` / `_PORT` | bind address for HTTP transports | `127.0.0.1` / `9000` |
 | `NIDAVELLIR_STEP_BUDGET` | per-session step cap (`0` = unbounded) | `0` |
+| `NIDAVELLIR_REST_TIMEOUT` | wait for an orchestrator read (s) | `15` |
+| `NIDAVELLIR_REST_SLOW_TIMEOUT` | wait for runner-backed or validating calls (s); commands wait for their own `timeout` + 30 s | `90` |
+
+A call that outlives its wait returns "no answer within Ns; the outcome is unknown":
+the operation may still complete and be recorded. Check `list_http_transactions`,
+`digest` or `list_hypotheses` before retrying it.
 
 Run it directly: `NIDAVELLIR_AGENT_KEY=cg_… python -m gateway.server` (stdio), or set
 `NIDAVELLIR_GATEWAY_TRANSPORT=streamable-http` for the HTTP server on `:9000`. In the

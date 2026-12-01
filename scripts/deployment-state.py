@@ -250,12 +250,26 @@ def prune_rollback(keep):
     for stamp in stale:
         for reference in sorted(tags[stamp]):
             # rmi of a repo:tag removes the tag and any image left unused; never -f or prune.
-            if subprocess.run(["docker", "rmi", reference], stdout=subprocess.DEVNULL).returncode:
+            if not subprocess.run(["docker", "rmi", reference], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode:
+                print(f"Rollback retention: removed {reference}")
+            elif used_by_container(reference):
+                # The daemon refuses to untag an image's last tag while any container,
+                # even an exited one-shot such as the PoC runner initializer, was
+                # created from it. That tag is still a valid rollback target: keep it.
+                print(f"Rollback retention: kept {reference} (a container still uses it)")
+            else:
                 print(f"Rollback retention: could not remove {reference}", file=sys.stderr)
                 failed = True
-            else:
-                print(f"Rollback retention: removed {reference}")
     return 1 if failed else 0
+
+
+def used_by_container(reference):
+    """True when some container, in any state, was created from ``reference``'s image."""
+    result = subprocess.run(
+        ["docker", "ps", "--all", "--quiet", "--filter", f"ancestor={reference}"],
+        capture_output=True, text=True)
+    return result.returncode == 0 and bool(result.stdout.strip())
 
 
 def main(argv):

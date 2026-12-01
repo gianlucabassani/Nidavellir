@@ -1668,6 +1668,12 @@ class Database:
             dep = session.get(Deployment, deployment_id)
             return self._row_to_dict(dep) if dep else None
 
+    def count_live_deployments(self) -> int:
+        """Arenas in a live state (pending, deploying, active, error_destroying)."""
+        with self._session() as session:
+            return int(session.scalar(select(func.count()).select_from(Deployment).where(
+                Deployment.status.in_(list(LIVE_STATES)))) or 0)
+
     def list_deployments(self):
         with self._session() as session:
             rows = session.scalars(

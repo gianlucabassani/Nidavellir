@@ -13,8 +13,11 @@ Run:
 """
 import logging
 import os
+import types
+import typing
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.utilities.func_metadata import FuncMetadata
 
 from gateway import spans as gateway_spans
 from gateway import tools
@@ -58,10 +61,46 @@ def _configure_logging():
     root.setLevel(logging.INFO)
 
 
+def _is_optional_str(annotation) -> bool:
+    """`str | None` (or `Optional[str]`): a string argument that may be omitted."""
+    origin = typing.get_origin(annotation)
+    if origin not in (typing.Union, types.UnionType):
+        return False
+    args = set(typing.get_args(annotation))
+    return str in args and args <= {str, type(None)}
+
+
+class _StringPreservingMetadata(FuncMetadata):
+    """FastMCP JSON-decodes any string argument whose annotation is not exactly
+    ``str`` (a workaround for clients that send lists as JSON text). For a
+    ``str | None`` parameter that turns an HTTP body ``'{"a":1}'`` into a dict,
+    which then fails validation, and the body ``'null'`` into None, which drops
+    it. A declared string is the agent's exact text: an HTTP body, a PoC or a
+    payload. Those arguments are passed through verbatim; every other argument
+    keeps the SDK's behaviour."""
+
+    def pre_parse_json(self, data: dict) -> dict:
+        verbatim = {name for name, field in self.arg_model.model_fields.items()
+                    if _is_optional_str(field.annotation)}
+        verbatim |= {field.alias for name, field in self.arg_model.model_fields.items()
+                     if field.alias and name in verbatim}
+        kept = {k: v for k, v in data.items() if k in verbatim and isinstance(v, str)}
+        parsed = super().pre_parse_json({k: v for k, v in data.items() if k not in kept})
+        return {k: kept[k] if k in kept else parsed[k] for k in data}
+
+
+def _keep_string_arguments(mcp: FastMCP) -> None:
+    for tool in mcp._tool_manager.list_tools():
+        if type(tool.fn_metadata) is FuncMetadata:
+            # Same fields, one overridden method: swap the class in place.
+            tool.fn_metadata.__class__ = _StringPreservingMetadata
+
+
 def build_context(cfg: GatewayConfig | None = None) -> GatewayContext:
     cfg = cfg or GatewayConfig()
     return GatewayContext(
-        client=RestClient(cfg.api_url, timeout=cfg.rest_timeout),
+        client=RestClient(cfg.api_url, timeout=cfg.rest_timeout,
+                          slow_timeout=cfg.rest_slow_timeout),
         session=session_from_config(cfg),
         trace_dir=cfg.trace_dir,
         step_budget=cfg.step_budget,
@@ -691,6 +730,7 @@ def build_server(cfg: GatewayConfig | None = None, context: GatewayContext | Non
                 status=status, classification=classification, review_state=review_state,
                 file_prefix=file_prefix)
 
+    _keep_string_arguments(mcp)
     return mcp
 
 
