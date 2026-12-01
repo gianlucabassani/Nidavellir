@@ -2743,7 +2743,7 @@ def _execute_and_record_http(
         "body": req.body,
     }
     response_keys = (
-        "status", "reason", "http_version", "headers", "header_count",
+        "status", "reason", "http_version", "headers", "set_cookies", "header_count",
         "redirect_location", "body", "body_bytes", "body_sha256", "truncated",
     )
     response_view = {key: result[key] for key in response_keys if key in result}

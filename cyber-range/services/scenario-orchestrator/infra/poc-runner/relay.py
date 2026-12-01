@@ -72,10 +72,17 @@ def handle(conn, args):
         raw = response.read(MAX_RESPONSE + 1)
         truncated = len(raw) > MAX_RESPONSE
         raw = raw[:MAX_RESPONSE]
+        header_list = [[name, value] for name, value in response.getheaders()[:4 * MAX_HEADERS]]
         send(conn, {
             "status": response.status,
             "reason": response.reason,
+            # `headers` keeps one value per name (the last), as before. Repeated
+            # headers such as Set-Cookie are kept whole in `header_list` and
+            # `set_cookies`: a login that sets two cookies needs both.
             "headers": dict(response.getheaders()),
+            "header_list": header_list,
+            "set_cookies": [value for name, value in header_list
+                            if name.lower() == "set-cookie"],
             "body_b64": base64.b64encode(raw).decode(),
             "truncated": truncated,
         })
