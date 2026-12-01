@@ -64,8 +64,17 @@ def _line(event: dict, limit: int) -> str:
     return _clip(f"{ts} {event.get('type')} " + " ".join(parts), limit)
 
 
+# Keys a stored finding payload uses for its evidence references. `report_finding`
+# stores resolved refs under `http_transactions` / `evidence_artifacts`; the
+# request-side names are also accepted so a payload recorded by another path
+# still counts. Reading only the request names counted every evidenced finding
+# as asserted and told agents to re-attach evidence they had already attached.
+EVIDENCE_KEYS = ("http_transactions", "evidence_artifacts",
+                 "transaction_digests", "evidence_artifact_digests")
+
+
 def _evidenced(payload: dict) -> bool:
-    return bool(payload.get("transaction_digests") or payload.get("evidence_artifact_digests"))
+    return any(payload.get(key) for key in EVIDENCE_KEYS)
 
 
 def _research_block(research: dict) -> dict:

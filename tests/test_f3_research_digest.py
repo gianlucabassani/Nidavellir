@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api
+import http_transactions
 import research_digest
 from auth import generate_api_key, hash_api_key
 from database import Database
@@ -76,7 +77,9 @@ def _heavy_campaign(arena, findings=400, execs=300):
                    "cwe": "CWE-79", "matched_vuln_id": "SECRET-VULN",
                    "validation": {"confirmed": True}}
         if i % 2:
-            payload["transaction_digests"] = ["sha256:" + "a" * 64]
+            # The shape report_finding stores (resolved refs), not the request field.
+            payload["http_transactions"] = [{"digest": "sha256:" + "a" * 64,
+                                             "kind": "http_transaction"}]
         db.record_event(arena, "finding", payload, actor="agent")
         if i % 3 == 0:
             db.record_event(arena, "finding_verification",
@@ -226,3 +229,37 @@ def test_gateway_digest_works_end_to_end_with_an_attacker_binding():
                          session=Session(api_key=attacker.key, stance=Stance.attacker))
     doc = tools.digest(ctx, arena)
     assert doc["findings"]["count"] == 30 and doc["arena"]["id"] == arena
+
+
+def test_a_finding_reported_with_evidence_counts_as_evidenced():
+    """Regression: the digest read the request field names, so every finding
+    stored by report_finding (refs under `http_transactions`) counted as asserted
+    and the digest told the agent to attach evidence it had already attached."""
+    operator, attacker = _client("operator"), _client("agent")
+    arena = _arena()
+    _bind(operator, arena, attacker, "attacker")
+    digest = http_transactions.record(
+        arena, request={"node": "victim", "method": "GET", "path": "/x", "params": {},
+                        "headers": {}, "body": None},
+        response={"status": 200, "body": "marker"}, actor=attacker.name)["digest"]
+    r = attacker.post(f"/arenas/{arena}/findings", json={
+        "title": "Evidenced", "cwe": "CWE-639", "node": "victim",
+        "transaction_digests": [digest]})
+    assert r.status_code in (200, 201), r.text
+    r = attacker.post(f"/arenas/{arena}/findings", json={
+        "title": "Asserted", "cwe": "CWE-639", "node": "victim"})
+    assert r.status_code in (200, 201), r.text
+
+    for caller in (attacker, operator):
+        doc = caller.get(f"/arenas/{arena}/digest").json()
+        assert doc["hypotheses"]["evidenced"] == 1, doc
+        assert doc["hypotheses"]["asserted"] == 1, doc
+        assert "attach transaction_digests to 1 asserted finding(s)" in doc["next_actions"]
+
+
+def test_legacy_request_field_names_still_count():
+    for payload in ({"transaction_digests": ["sha256:" + "b" * 64]},
+                    {"evidence_artifact_digests": ["sha256:" + "c" * 64]},
+                    {"evidence_artifacts": [{"digest": "sha256:" + "d" * 64}]}):
+        assert research_digest._evidenced(payload)
+    assert not research_digest._evidenced({"http_transactions": [], "title": "x"})
