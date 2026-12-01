@@ -1,0 +1,38 @@
+# Authorized public-OSS research target: Gitea main branch (nightly build), single container (SQLite).
+# Pinned by image digest + exact commit, not by the floating `main-nightly` tag.
+# Whitebox source is an isolated research copy on the foothold; the victim never sees it.
+schema: nidavellir/v3
+name: Gitea main whitebox
+requires:
+  provider_class: container
+network:
+  segments:
+    - name: git
+nodes:
+  - name: victim
+    role: victim
+    segments: [git]
+    ports: [3000]
+    environment:
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "false"
+      GITEA__server__ROOT_URL: http://victim:3000/
+    service:
+      image: gitea/gitea@sha256:6e545b8a14c8d4582e3e80cee99a5bbe7dc14535fe2a55ab6de5751ac93daaa9
+      whitebox: true
+      source:
+        repo: https://github.com/go-gitea/gitea.git
+        ref: d25a2dcaf8655922ef5782b780cdcc351ce68990
+  - name: attacker
+    role: attacker
+    image: kali
+    entrypoint: true
+    segments: [git]
+agents:
+  - stance: attacker
+    node: attacker
+objectives:
+  - id: investigate
+    description: Authorized whitebox research on public open-source software; no vulnerability asserted.
+ttl_hours: 4
