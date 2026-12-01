@@ -331,6 +331,10 @@ AGENT_DEPLOY_MAX_LIVE = int(os.getenv("AGENT_DEPLOY_MAX_LIVE", "2"))
 # nothing until an operator sets it). Resets and evaluation trials are not gated.
 # Memory is the usual limit on a single host: GET /system/capacity shows the headroom.
 ARENA_MAX_LIVE = int(os.getenv("ARENA_MAX_LIVE", "0"))
+# A report_finding from the same principal on the same arena with the same title
+# inside this window returns the earlier finding instead of recording a second one:
+# a retry after a timed-out response is not a new finding. 0 disables.
+FINDING_REPLAY_SECONDS = int(os.getenv("FINDING_REPLAY_SECONDS", "600"))
 REAPER_INTERVAL_SECONDS = int(os.getenv("REAPER_INTERVAL_SECONDS", "300"))
 # A lab in pending/deploying/destroying that hasn't been touched in this long is
 # considered orphaned (no live worker) and reconciled by the reaper.

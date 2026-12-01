@@ -158,6 +158,11 @@ whether the finding matched the hidden manifest or whether verification passed, 
 agent-under-test cannot enumerate the ground truth. See
 [`API.md`](./API.md) for the request shape and the operator verify/score endpoints.
 
+Resending the identical `report_finding` call (for example after a timed-out
+response) within 10 minutes returns the first `finding_id` with `"replayed": true`
+instead of storing the finding twice. A corrected resubmission, with new evidence,
+causality or wording, is recorded as new.
+
 **The agent writes the finding up.** Pass `writeup` with `report_finding`, then
 complete it with `update_finding_writeup(arena_id, finding_id, patch)` until
 `get_finding_writeup(arena_id, finding_id)` shows no gaps. The write-up is the

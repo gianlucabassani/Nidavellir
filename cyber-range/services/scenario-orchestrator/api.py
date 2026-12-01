@@ -24,7 +24,7 @@ import urllib.parse
 import yaml
 from datetime import datetime, timedelta, timezone
 
-from timeutil import db_now
+from timeutil import db_now, to_db
 from pathlib import PurePosixPath
 from typing import Literal
 from sqlalchemy.exc import IntegrityError
@@ -7276,13 +7276,57 @@ def report_finding(
     if not record:
         raise HTTPException(status_code=404, detail="Arena not found")
     _require_binding(principal, instance_id, bindings.CAP_EXEC)  # D1
+    submission = _submission_digest(req)
+    earlier = _recent_same_submission(instance_id, principal.name, submission)
+    if earlier is not None:
+        # A retry after a lost response, not a new finding: the first one was stored.
+        return {"recorded": True, "finding_id": earlier, "replayed": True,
+                "note": "you submitted this exact finding on this arena within "
+                        f"{config.FINDING_REPLAY_SECONDS}s; that finding is returned. "
+                        "A resubmission with changed evidence, causality or text is "
+                        "recorded as new."}
     _check_causality_refs(principal, instance_id, req.causality)
-    finding_id = _record_finding(instance_id, record, req, actor=principal.name)
+    finding_id = _record_finding(instance_id, record, req, actor=principal.name,
+                                 submission_digest=submission)
     return {"recorded": True, "finding_id": finding_id}
 
 
+def _submission_digest(req: "FindingRequest") -> str:
+    """Digest of the whole submission, title case and whitespace folded: a retry
+    sends identical arguments, a correction does not."""
+    data = req.model_dump(mode="json", exclude_none=True)
+    data["title"] = " ".join(str(data.get("title") or "").casefold().split())
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _recent_same_submission(instance_id: str, actor: str, submission: str) -> str | None:
+    """The finding id this actor recorded on this arena from an identical
+    submission within FINDING_REPLAY_SECONDS, or None.
+
+    Two long-running campaigns stored a finding twice when the response to
+    report_finding was lost and the agent resent it 40-50 s later. Not serialized:
+    two truly simultaneous submissions can both record."""
+    window = config.FINDING_REPLAY_SECONDS
+    if window <= 0:
+        return None
+    cutoff = db_now() - timedelta(seconds=window)
+    for event in _finding_events(instance_id):  # newest first
+        ts = event.get("ts")
+        moment = datetime.fromisoformat(str(ts)) if ts is not None else None
+        if moment is None:
+            continue
+        if to_db(moment) < cutoff:
+            break
+        payload = event.get("payload") or {}
+        if (event.get("actor") == actor and not payload.get("manual")
+                and payload.get("submission_digest") == submission):
+            return payload.get("finding_id")
+    return None
+
+
 def _record_finding(instance_id, record, req: "FindingRequest", *, actor: str,
-                    manual: bool = False) -> str:
+                    manual: bool = False, submission_digest: str | None = None) -> str:
     """Record a `finding` event (shared by the agent's report_finding and the
     operator's manual-add). Matches the finding against the arena's HIDDEN
     manifest by CWE + node and runs best-effort deterministic verification; both
@@ -7396,6 +7440,7 @@ def _record_finding(instance_id, record, req: "FindingRequest", *, actor: str,
             "actor": actor,
             "variant_of": req.variant_of,
             "research_key": research_key or finding_id,
+            "submission_digest": submission_digest,
     }
     if req.causality is not None:
         payload["causality"] = req.causality.model_dump(exclude_none=True)
