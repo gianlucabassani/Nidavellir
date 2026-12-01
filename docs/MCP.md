@@ -142,6 +142,11 @@ budget-charged and traced with parameter/header NAMES and digests only, never
 bodies or values; the server applies the identical scope checks as the REST
 route.
 
+A declared string argument (`body`, `poc`, `payload`, `evidence`, …) is passed
+through exactly as sent: a JSON body such as `{"role":"admin"}` or `null` stays
+the text the agent wrote, duplicate keys and whitespace included. Structured
+arguments (`params`, `headers`) still accept JSON text as well as objects.
+
 ## Reporting a finding
 
 `report_finding` records a discovered vulnerability. Pass `cwe` and `node` so it can
