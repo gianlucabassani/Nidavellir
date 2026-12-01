@@ -281,6 +281,30 @@ which closes the gap for real web vulns a deterministic validator can't auto-pro
 **Benchmark** arenas show the scored manifest/challenges; **discovery / SUT** arenas
 drop the gamified scoring and show findings + crash-oracle signals + your verdicts.
 
+## Long-running research campaigns
+
+`scripts/research-supervisor.sh` re-runs one BYO research agent on one campaign
+directory (holding `BRIEF.md`, `hypotheses.md`, `log.md`) in bounded cycles:
+
+```bash
+NV_RESEARCH_AGENT='<agent CLI and its flags>' \
+NV_RESEARCH_ENV_FILE=.env \
+  scripts/research-supervisor.sh <campaign-dir> 3   # 3 h lifetime, 3 h per-cycle limit
+```
+
+The prompt is the current `BRIEF.md` plus standing rules (`NV_RESEARCH_SUFFIX`
+replaces them). Agent output goes to `run.log`. Every cycle marker in `log.md`
+records the brief's digest and modification time, the agent's real exit status
+and why the cycle ended (`exit`, `timeout`, `apply-now`).
+
+- **Brief changes apply at the next cycle.** Cycles end when the agent stops (in
+  the 2026-11 campaigns about 20–30 min median, about an hour at p90). An edit made
+  mid-cycle is noted in `log.md` with the latest pickup time.
+- `touch <campaign-dir>/APPLY_NOW` ends the running cycle now. The next cycle starts
+  with the current brief after the usual pause.
+- `touch <campaign-dir>/STOP` ends the supervisor after the running cycle.
+- One supervisor per campaign directory (a lock file refuses a second).
+
 ## Built-in scenarios
 
 | Scenario | Provider | Notes |
