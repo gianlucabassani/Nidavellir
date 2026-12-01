@@ -108,6 +108,9 @@ services:
       NIDAVELLIR_METRICS_TOKEN: ${NIDAVELLIR_METRICS_TOKEN:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       RANGE_PROVIDER: ${RANGE_PROVIDER:-docker-local}
+      # Ceiling on live arenas created through the API (0 = none). See GET
+      # /system/capacity and docs/OPERATIONS.md ("How many arenas a host holds").
+      ARENA_MAX_LIVE: ${ARENA_MAX_LIVE:-0}
 
       # API authentication (ADR-0002). The default is a well-known dev key for
       # the local mock demo — ALWAYS override NIDAVELLIR_API_KEY in .env for
