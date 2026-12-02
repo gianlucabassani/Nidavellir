@@ -134,6 +134,8 @@ body=None)` performs ONE HTTP transaction against an arena target's web service
 in a disposable arena-bound runner. Like `browser_visit`, there is no URL
 argument; redirects are reported as `redirect_location` metadata and never
 followed. The response carries bounded content plus its whole-body SHA-256, and
+each `Set-Cookie` value is also listed whole in `set_cookies` (the joined
+`headers` value is ambiguous, because cookie dates contain commas), and
 every call persists a content-addressed transaction record:
 `list_http_transactions(arena_id)` (newest first), `get_http_transaction(
 arena_id, digest)` (full request/response envelope), and

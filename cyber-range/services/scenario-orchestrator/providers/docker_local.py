@@ -789,12 +789,16 @@ class DockerLocalProvider(RangeProvider):
         except ValueError:
             status = 0
         headers: dict[str, str] = {}
+        set_cookies: list[str] = []
         for line in lines[1:]:
             name, _, value = line.partition(":")
             name = name.strip().lower()
             if not name:
                 continue
             value = value.strip()
+            if name == "set-cookie":
+                # A joined Set-Cookie is ambiguous (Expires dates contain commas).
+                set_cookies.append(value)
             headers[name] = f"{headers[name]}, {value}" if name in headers else value
         full_len = len(body_bytes)
         truncated = full_len > config.HTTP_MAX_RESPONSE_BYTES
@@ -806,6 +810,7 @@ class DockerLocalProvider(RangeProvider):
             "reason": (parts[2] if len(parts) > 2 else "")[:128],
             "http_version": (parts[0] if parts else "")[:32],
             "headers": headers,
+            "set_cookies": set_cookies[:_HTTP_MAX_HEADERS],
             "header_count": len(headers),
             "redirect_location": headers.get("location"),
             "body": kept.decode("utf-8", "replace"),

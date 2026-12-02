@@ -189,7 +189,9 @@ Example body:
 
 Use `target_node: null` for fully networkless work. The fixed HTTP(S) relay accepts
 relative paths, optional method/headers/body, and returns a dictionary with status,
-headers and a bytes body. It never follows redirects. Direct TCP/UDP, arbitrary
+headers and a bytes body. `headers` keeps one value per name; repeated headers are in
+`header_list` (name/value pairs, in order) and every `Set-Cookie` value is in
+`set_cookies`. It never follows redirects. Direct TCP/UDP, arbitrary
 URLs, caller images and runtime package installation are unsupported.
 
 Selected files come from the arena transfer area and are copied to
