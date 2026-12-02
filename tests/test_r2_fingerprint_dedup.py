@@ -139,7 +139,9 @@ def test_backport_in_another_arena_of_the_same_lineage_collides(operator, agent)
 def test_duplicate_cannot_be_confirmed(operator, agent):
     arena = _research_arena(operator, agent)
     _report(agent, arena)
-    dup = _report(agent, arena).json()["finding_id"]
+    # Same root cause, reworded title: an identical resubmission would be a retry
+    # replay (tests/test_finding_retry_replay.py), not a second finding.
+    dup = _report(agent, arena, title="Owner check absent").json()["finding_id"]
     r = operator.post(f"/arenas/{arena}/findings/{dup}/verify",
                       json={"verdict": "confirmed", "evidence_digest": "sha256:" + "0" * 64})
     assert r.status_code == 409
