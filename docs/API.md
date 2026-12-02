@@ -1090,6 +1090,12 @@ first-class evidence. The manifest is operator-only and never shown to an agent.
   correlation, and the NV-06 authorization-effect observer.
   The match **and** the verdict are recorded operator-only; the response stays a
   neutral ack (no oracle — the agent can't learn whether it worked).
+  **Retry replay.** The same principal resending an identical submission (title
+  case and whitespace folded) on the same arena within `FINDING_REPLAY_SECONDS`
+  (default 600; 0 disables) gets the earlier `finding_id` back with
+  `"replayed": true` and a `note`; nothing new is recorded. A resubmission that
+  changes evidence, causality or text is recorded as a new finding. The check is
+  not serialized with the insert.
   Include a **`poc`** — a reproducible proof (a `curl`/HTTP request, shell command,
   or numbered steps) a human can run to verify the finding. It is recorded and
   shown to the operator next to the confirm/refute controls (agent-visible, since
