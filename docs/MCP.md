@@ -76,6 +76,9 @@ its `probe_budget`), reads them with `list_hypotheses`, and closes one with
 `mark_hypothesis_tested(arena_id, hypothesis_id, outcome)` Before probing a suspected bug it calls
 `dedup_lookup(arena_id, root_cause)`; `report_finding` then requires the same
 `root_cause` and records whether it duplicates or varies an earlier finding.
+`dedup_lookup` also lists `similar` earlier findings: same bug family in other
+words, ids and scores only. Read them, and report with `variant_of` when the root
+cause is the same.
 At the end of a sweep it calls `record_sweep(arena_id, source, surfaces_planned,
 surfaces_reviewed, yield_count?)`; the platform derives the yield from the arena's new
 non-duplicate findings, and an agent's own `yield_count` is kept only as a reported,
