@@ -511,8 +511,9 @@ Fixes are code and tests only; nothing was deployed.
 - [x] **RV-6 — Arena capacity.** `GET /system/capacity` and the opt-in
   `ARENA_MAX_LIVE` ceiling. **Verified:** `tests/test_arena_capacity.py`.
 - [x] **RV-7 — Moving-target pattern** documented in `docs/SCENARIOS.md`.
-- [ ] **RV-8 — `report_finding` idempotency key**, so a retry after a timeout cannot
-  duplicate.
+- [x] **RV-8 — `report_finding` retry replay.** An identical resubmission within
+  `FINDING_REPLAY_SECONDS` returns the first finding. **Verified:**
+  `tests/test_finding_retry_replay.py`.
 - [ ] **RV-9 — Research-arena expiry policy (PLAT-R7)**, after the operator chooses one.
 - [x] **RV-10 — R2 near-match candidates (PLAT-R9).** The fingerprint is exact by
   design: all 61 Gitea findings were `independent`, and F57 versus F10 is scope (F10
