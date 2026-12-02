@@ -515,7 +515,11 @@ Fixes are code and tests only; nothing was deployed.
   `FINDING_REPLAY_SECONDS` returns the first finding. **Verified:**
   `tests/test_finding_retry_replay.py`.
 - [ ] **RV-9 — Research-arena expiry policy (PLAT-R7)**, after the operator chooses one.
-- [ ] **RV-10 — Reproduce the R2 dedup miss (PLAT-R9)** in a test; fix or document as scope.
+- [x] **RV-10 — R2 near-match candidates (PLAT-R9).** The fingerprint is exact by
+  design: all 61 Gitea findings were `independent`, and F57 versus F10 is scope (F10
+  predates research mode). `dedup_lookup` now returns advisory `similar` candidates.
+  **Verified:** `tests/test_r2_similar_candidates.py`. On the real data, 4 of 6 agent
+  `variant_of` links surface.
 
 ## Trust boundary (Fable Phase 3)
 
